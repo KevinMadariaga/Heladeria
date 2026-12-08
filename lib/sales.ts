@@ -1,14 +1,70 @@
 import mongoose from "mongoose";
-import { BusinessError, closeShiftTotals, splitPayment, unitPrice } from "@/lib/cash";
+import { BIRTHDAY_CATEGORY_SLUG, BusinessError, birthdayDiscount, birthdayLine, closeShiftTotals, splitPayment, unitPrice } from "@/lib/cash";
+import { startOf } from "@/lib/periods";
 import type { ConsumptionInput, SaleInput } from "@/lib/validations/sale";
 import { CashShift } from "@/models/CashShift";
+import { Category } from "@/models/Category";
 import { Consumption } from "@/models/Consumption";
 import { Counter } from "@/models/Counter";
+import { Order } from "@/models/Order";
 import { Product } from "@/models/Product";
 import { type PaymentMethod, Sale } from "@/models/Sale";
 import { StockMovement } from "@/models/StockMovement";
 
 type Actor = { id: string; name: string };
+
+const leanSale = (id: string) => Sale.findById(id).lean();
+type LeanSale = NonNullable<Awaited<ReturnType<typeof leanSale>>>;
+
+/** Venta lista para el cliente (ticket y detalle de domicilios). */
+export function toTicketSale(s: LeanSale) {
+  return {
+    id: String(s._id),
+    number: s.number,
+    createdAt: s.createdAt.toISOString(),
+    cashierName: s.cashierName,
+    items: s.items.map((i) => ({
+      name: i.name,
+      variant: i.variant ?? undefined,
+      addons: i.addons.map((a) => a.name ?? ""),
+      qty: i.qty,
+      subtotal: i.subtotal,
+      discount: i.discount ?? 0,
+    })),
+    total: s.total,
+    paymentMethod: s.paymentMethod,
+    cashReceived: s.cashReceived ?? undefined,
+    change: s.change ?? undefined,
+    containerFee: s.containerFee ?? 0,
+    containerQty: s.containerQty ?? 1,
+    payments: (s.payments ?? []).map((p) => ({ method: p.method, amount: p.amount })),
+    delivery: s.delivery
+      ? {
+          customer: s.delivery.customer,
+          phone: s.delivery.phone ?? undefined,
+          address: s.delivery.address,
+          notes: s.delivery.notes ?? undefined,
+          fee: s.delivery.fee ?? 0,
+          status: s.delivery.status ?? "pending",
+        }
+      : undefined,
+  };
+}
+export type TicketSale = ReturnType<typeof toTicketSale>;
+
+/** Venta recién registrada, lista para el ticket. */
+export async function ticketSale(id: string) {
+  return toTicketSale((await leanSale(id))!);
+}
+
+/** Domicilios cobrados hoy (hora Colombia), para el inicio de Vender. Los anulados no salen. */
+export async function todayDeliveries() {
+  const docs = await Sale.find({ status: "paid", delivery: { $exists: true }, createdAt: { $gte: startOf("day") } })
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .lean();
+  return docs.map(toTicketSale);
+}
 type CartItem = SaleInput["items"][number];
 
 /**
@@ -62,11 +118,16 @@ export async function createSaleTx(actor: Actor, input: SaleInput) {
       if (!shift) throw new BusinessError("Abre la caja antes de vender");
 
       const { items: priced, qtyByProduct } = await priceAndTakeStock(session, input.items);
-      // Descuento de cumpleaños por línea: nunca mayor a lo que vale la línea.
+      // Promo de cumpleaños: un solo producto de Helados por venta, 50 % de una unidad.
+      const bday = birthdayLine(input.items);
+      if (bday >= 0) {
+        const p = await Product.findById(priced[bday]!.productId, { categoryId: 1 }).session(session).lean();
+        const cat = p && (await Category.findById(p.categoryId, { slug: 1 }).session(session).lean());
+        if (cat?.slug !== BIRTHDAY_CATEGORY_SLUG) throw new BusinessError(`La promo de cumpleaños es solo para helados (${priced[bday]!.name} no lo es)`);
+      }
       const items = priced.map((i, k) => {
-        const discount = input.items[k]!.birthdayDiscount ?? 0;
-        if (!discount) return i;
-        if (discount > i.subtotal) throw new BusinessError(`El descuento de ${i.name} es mayor a su valor`);
+        if (k !== bday) return i;
+        const discount = birthdayDiscount(i.unitPrice);
         return { ...i, discount, subtotal: i.subtotal - discount };
       });
       // El domicilio y el porta/envase se cobran junto con los productos.
@@ -99,6 +160,15 @@ export async function createSaleTx(actor: Actor, input: SaleInput) {
         ],
         { session },
       );
+      // Cobrar un pedido abierto lo cierra en la misma transacción (si otro ya lo cobró, se revierte todo).
+      if (input.orderId) {
+        const r = await Order.updateOne(
+          { _id: input.orderId, status: "open" },
+          { $set: { status: "paid", saleId: sale!._id, updatedBy: actor }, $inc: { rev: 1 } },
+          { session },
+        );
+        if (r.matchedCount !== 1) throw new BusinessError("Este pedido ya se cobró o se canceló en otra caja");
+      }
       await StockMovement.insertMany(
         [...qtyByProduct].map(([productId, qty]) => ({
           productId,
@@ -372,13 +442,4 @@ export async function changePaymentMethod(
     { ...cash, $push: { paymentChanges: { from: sale.paymentMethod, to: method, by: actor.id } } },
   );
   if (r.modifiedCount !== 1) throw new BusinessError("La venta cambió mientras tanto, intenta de nuevo");
-}
-
-/** Avanza el estado de un domicilio (Pendiente → En camino → Entregado). */
-export async function setDeliveryStatus(saleId: string, status: "pending" | "on_way" | "delivered") {
-  const r = await Sale.updateOne(
-    { _id: saleId, status: "paid", delivery: { $exists: true } },
-    { $set: { "delivery.status": status, "delivery.updatedAt": new Date() } },
-  );
-  if (r.matchedCount !== 1) throw new BusinessError("El domicilio no existe o la venta fue anulada");
 }

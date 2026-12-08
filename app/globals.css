@@ -127,18 +127,24 @@
 :root {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
+/* Salida (150ms) más rápida que la entrada (200ms): el sistema responde, el usuario no espera. */
 dialog.modal {
   opacity: 0;
   transform: scale(0.96);
   transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out),
-    overlay 200ms allow-discrete,
-    display 200ms allow-discrete;
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out),
+    overlay 150ms allow-discrete,
+    display 150ms allow-discrete;
 }
 dialog.modal[open] {
   opacity: 1;
   transform: none;
+  transition-duration: 200ms;
+}
+/* Con una modal abierta el fondo no se desplaza (evita que el POS se mueva al hacer scroll dentro). */
+html:has(dialog.modal[open]) {
+  overflow: hidden;
 }
 @starting-style {
   dialog.modal[open] {

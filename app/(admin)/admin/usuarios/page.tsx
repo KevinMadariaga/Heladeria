@@ -15,7 +15,7 @@ export default async function UsuariosPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-semibold">Usuarios</h1>
+      <h1 className="text-center text-3xl font-semibold">Usuarios</h1>
 
       <CreateUser />
 

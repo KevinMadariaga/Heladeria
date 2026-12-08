@@ -4,6 +4,17 @@ export class BusinessError extends Error {}
 // Cálculos puros de caja y precios (enteros COP). Los usa el servidor; el cliente solo los muestra.
 
 export type Option = { name: string; price: number };
+
+/** Promo de cumpleaños: solo productos de esta categoría. */
+export const BIRTHDAY_CATEGORY_SLUG = "helados";
+/** Promo de cumpleaños: 50 % de una unidad. */
+export const birthdayDiscount = (unitPrice: number) => Math.round(unitPrice / 2);
+/** Índice de la única línea con promo de cumpleaños (-1 si no hay). Lanza si viene en más de una. */
+export function birthdayLine(items: { birthday?: boolean }[]) {
+  const marked = items.flatMap((i, k) => (i.birthday ? [k] : []));
+  if (marked.length > 1) throw new BusinessError("La promo de cumpleaños es para un solo producto por venta");
+  return marked[0] ?? -1;
+}
 export type PricedProduct = { name: string; price: number; variants: Option[]; addons: Option[] };
 
 /** Precio unitario = precio de la variante (o base) + toppings. Lanza si la variante/topping no existe. */

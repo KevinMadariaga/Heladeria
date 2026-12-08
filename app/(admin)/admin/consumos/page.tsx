@@ -25,7 +25,7 @@ export default async function ConsumosPage({ searchParams }: PageProps<"/admin/c
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
+      <div className="text-center">
         <h1 className="text-3xl font-semibold">Consumos del personal</h1>
         <p className="text-muted-foreground">Lo que cada cajero sacó para él en el mes y debe pagar.</p>
       </div>

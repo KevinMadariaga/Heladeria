@@ -1,94 +1,108 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Modal } from "@/components/modal";
+import { Modal, ModalActions } from "@/components/modal";
+import { InventoryCard, InventoryGroup } from "@/components/inventory-card";
 import { ProductImage } from "@/components/product-image";
 import { StockBadge } from "@/components/stock-badge";
+import { StockStepper } from "@/components/stock-stepper";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatCOP } from "@/lib/money";
 import type { ClientProduct } from "@/lib/serialize";
 import { adjustStockAction, type FormState } from "./actions";
 
-const TYPES = [
-  { id: "in", label: "Entrada", help: "Unidades que llegan (compra, producción)", qty: "Unidades que entran" },
-  { id: "out", label: "Merma", help: "Unidades dañadas, vencidas o perdidas", qty: "Unidades que salen" },
-  { id: "adjust", label: "Conteo", help: "Corrige al número contado físicamente", qty: "Stock contado" },
-] as const;
+const REASONS = { in: ["Pedido proveedor", "Producción"], out: ["Dañado", "Vencido"] } as const;
 
-function AdjustForm({ product, onDone }: { product: ClientProduct; onDone: () => void }) {
-  const [type, setType] = useState<(typeof TYPES)[number]["id"]>("in");
+function AdjustForm({ product, color, onDone }: { product: ClientProduct; color?: string; onDone: () => void }) {
+  const [target, setTarget] = useState(product.stock);
+  const [reason, setReason] = useState("");
   const [state, action, pending] = useActionState(async (prev: FormState, fd: FormData) => {
     const res = await adjustStockAction(prev, fd);
     if (res?.ok) onDone();
     return res;
   }, undefined);
-  const t = TYPES.find((x) => x.id === type)!;
+  const delta = target - product.stock;
+  // Al guardar, la dirección del cambio decide el tipo: subir = entrada, bajar = merma.
+  const type = delta > 0 ? "in" : "out";
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="productId" value={product.id} />
-      <p className="text-muted-foreground">
-        Stock actual: <strong className="text-foreground">{product.stock} u.</strong>
-      </p>
-      <fieldset>
-        <legend className="mb-2 font-heading text-sm font-medium">Tipo de movimiento</legend>
-        <div className="grid grid-cols-3 gap-2">
-          {TYPES.map((x) => (
-            <label
-              key={x.id}
-              className="flex cursor-pointer justify-center rounded-xl border-2 border-border p-2 font-heading has-checked:border-primary has-checked:bg-secondary has-focus-visible:ring-4 has-focus-visible:ring-ring"
-            >
-              <input type="radio" name="type" value={x.id} checked={type === x.id} onChange={() => setType(x.id)} className="sr-only" />
-              {x.label}
-            </label>
-          ))}
+      <input type="hidden" name="type" value={type} />
+      <input type="hidden" name="qty" value={Math.abs(delta)} />
+
+      <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:text-left">
+        <ProductImage src={product.imageUrl} name={product.name} color={color} className="size-24 shrink-0 sm:size-28" />
+        <div className="flex min-w-0 flex-col items-center gap-1 sm:items-start">
+          <span className="line-clamp-2 font-heading text-lg leading-tight font-semibold">{product.name}</span>
+          <span className="font-heading tabular-nums text-muted-foreground">{formatCOP(product.price)}</span>
+          <StockBadge product={product} />
         </div>
-        <p className="mt-2 text-sm text-muted-foreground">{t.help}</p>
-      </fieldset>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="adj-qty">{t.qty}</Label>
-        <Input id="adj-qty" name="qty" type="number" inputMode="numeric" min={0} required autoFocus className="h-12 text-lg" />
       </div>
+
+      <StockStepper id="adj-stock" label={`Unidades (actual: ${product.stock})`} current={product.stock} value={target} onChange={setTarget} />
+
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="adj-reason">Motivo</Label>
-        <Input id="adj-reason" name="reason" required minLength={3} placeholder="Ej: pedido del proveedor, se derritió…" className="h-11" />
+        <Input
+          id="adj-reason"
+          name="reason"
+          required
+          minLength={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="Ej: pedido del proveedor, se derritió…"
+          className="h-11"
+        />
+        {delta !== 0 && (
+          <div className="flex flex-wrap gap-2">
+            {REASONS[type].map((r) => (
+              <Button key={r} type="button" variant="secondary" className="h-10 rounded-xl" onClick={() => setReason(r)}>
+                {r}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
       <p role="alert" className="min-h-5 text-sm whitespace-pre-line text-destructive">
         {state?.error}
       </p>
-      <Button type="submit" disabled={pending} className="press-3d h-12 rounded-2xl text-base">
-        {pending ? "Guardando…" : "Guardar movimiento"}
-      </Button>
+      <ModalActions>
+        <Button type="submit" disabled={pending || delta === 0} className="press-3d">
+          {pending ? "Guardando…" : "Guardar cambios"}
+        </Button>
+      </ModalActions>
     </form>
   );
 }
 
-export function StockTable({ products, colors }: { products: ClientProduct[]; colors: Record<string, string> }) {
+type Cat = { id: string; name: string; color?: string };
+
+export function StockTable({ products, categories }: { products: ClientProduct[]; categories: Cat[] }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const open = products.find((p) => p.id === openId);
+  const known = new Set(categories.map((c) => c.id));
+  const groups = [...categories, { id: "sin-categoria", name: "Sin categoría" }]
+    .map((c) => ({ ...c, items: products.filter((p) => (c.id === "sin-categoria" ? !known.has(p.categoryId) : p.categoryId === c.id)) }))
+    .filter((c) => c.items.length);
   return (
     <>
-      <ul className="flex flex-col divide-y divide-border">
-        {products.map((p) => (
-          <li key={p.id} className="flex items-center gap-3 py-2.5">
-            <ProductImage src={p.imageUrl} name={p.name} color={colors[p.categoryId]} className="size-12 shrink-0 rounded-xl" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="line-clamp-2 font-heading leading-tight font-medium">{p.name}</span>
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums text-muted-foreground">
-                <span>
-                  <strong className="font-heading text-base text-foreground">{p.stock}</strong> u. · mín {p.minStock}
-                </span>
-                <StockBadge product={p} />
-              </span>
-            </div>
-            <Button type="button" variant="outline" className="h-10 shrink-0 rounded-xl" onClick={() => setOpenId(p.id)}>
-              Ajustar
-            </Button>
-          </li>
+      <div className="flex flex-col gap-4">
+        {groups.map((c) => (
+          <InventoryGroup key={c.id} id={c.id} name={c.name} products={c.items}>
+            {c.items.map((p) => (
+              <InventoryCard key={p.id} product={p} color={c.color}>
+                <Button type="button" variant="outline" className="mt-auto h-10 rounded-xl" onClick={() => setOpenId(p.id)}>
+                  Ajustar
+                </Button>
+              </InventoryCard>
+            ))}
+          </InventoryGroup>
         ))}
-      </ul>
+      </div>
       <Modal open={!!open} onClose={() => setOpenId(null)} title={open ? `Ajustar · ${open.name}` : ""}>
-        {open && <AdjustForm key={open.id} product={open} onDone={() => setOpenId(null)} />}
+        {open && <AdjustForm key={open.id} product={open} color={categories.find((c) => c.id === open.categoryId)?.color} onDone={() => setOpenId(null)} />}
       </Modal>
     </>
   );

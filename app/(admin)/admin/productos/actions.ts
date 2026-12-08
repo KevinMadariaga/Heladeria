@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth-guard";
 import { BusinessError } from "@/lib/cash";
 import { deleteLocalImage, uploadProductImage } from "@/lib/images";
+import { adjustStock } from "@/lib/inventory";
 import { categorySchema, productSchema, toggleSchema } from "@/lib/validations/product";
 import { Category } from "@/models/Category";
 import { Product } from "@/models/Product";
@@ -14,6 +15,7 @@ export type FormState = { ok?: boolean; error?: string } | undefined;
 
 function refresh() {
   revalidatePath("/admin/productos");
+  revalidatePath("/admin/inventario");
   revalidatePath("/pos", "layout");
 }
 
@@ -23,24 +25,36 @@ export async function saveProduct(_prev: FormState, formData: FormData): Promise
   formData.delete("image");
   const parsed = productSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: z.prettifyError(parsed.error) };
-  const { id, stockIn, ...data } = parsed.data;
+  const { id, stockTarget, stockReason, ...data } = parsed.data;
+  const newImage = image instanceof File && image.size > 0 ? image : null;
 
   try {
     if (!(await Category.exists({ _id: data.categoryId }))) return { error: "Categoría inválida" };
-    const imageUrl = image instanceof File && image.size > 0 ? await uploadProductImage(image) : undefined;
+    const current = id ? await Product.findById(id).select("imageUrl stock").lean() : null;
+    if (id && !current) return { error: "Producto no encontrado" };
+    if (!newImage && !current?.imageUrl) return { error: "Agrega una foto del producto" };
+    const delta = data.trackStock && stockTarget !== undefined ? stockTarget - (current?.stock ?? 0) : 0;
+    if (current && delta !== 0 && (stockReason ?? "").length < 3) return { error: "Escribe el motivo del cambio de stock" };
+
+    const imageUrl = newImage ? await uploadProductImage(newImage) : undefined;
     const fields = { ...data, ...(imageUrl && { imageUrl }), ...(data.cost === undefined && { $unset: { cost: 1 } }) };
 
-    let productId = id;
-    if (id) {
-      const prev = await Product.findOneAndUpdate({ _id: id }, { ...fields, ...(data.trackStock && stockIn > 0 && { $inc: { stock: stockIn } }) });
-      if (!prev) return { error: "Producto no encontrado" };
-      if (imageUrl) await deleteLocalImage(prev.imageUrl);
+    if (current) {
+      await Product.updateOne({ _id: id }, fields);
+      if (imageUrl) await deleteLocalImage(current.imageUrl);
+      if (delta !== 0) {
+        try {
+          // Misma regla que inventario: subir = entrada, bajar = merma, con su movimiento y en transacción.
+          await adjustStock(admin, { productId: id!, type: delta > 0 ? "in" : "out", qty: Math.abs(delta), reason: stockReason! });
+        } catch (err) {
+          refresh();
+          if (err instanceof BusinessError) return { error: `Producto guardado, pero el stock no: ${err.message}` };
+          throw err;
+        }
+      }
     } else {
-      const p = await Product.create({ ...data, imageUrl, stock: data.trackStock ? stockIn : 0 });
-      productId = p.id;
-    }
-    if (data.trackStock && stockIn > 0) {
-      await StockMovement.create({ productId, type: "in", qty: stockIn, reason: id ? "Entrada" : "Stock inicial", userId: admin.id });
+      const p = await Product.create({ ...data, imageUrl, stock: delta });
+      if (delta > 0) await StockMovement.create({ productId: p._id, type: "in", qty: delta, reason: "Stock inicial", userId: admin.id });
     }
   } catch (err) {
     if (err instanceof BusinessError) return { error: err.message };

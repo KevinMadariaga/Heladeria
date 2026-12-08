@@ -11,7 +11,7 @@ async function login(page: Page, u: string, p: string) {
 async function stockOf(page: Page, name: string) {
   await page.goto("/admin/inventario");
   const row = page.getByRole("listitem").filter({ hasText: name });
-  return Number((await row.getByText(/u\. · mín/).innerText()).match(/^(\d+)/)![1]);
+  return Number((await row.getByText(/^\d+ u\.$/).first().innerText()).match(/^(\d+)/)![1]);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -23,19 +23,19 @@ test("admin: entrada y merma de inventario con motivo", async ({ page }) => {
   const row = page.getByRole("listitem").filter({ hasText: "Paleta de fresa" });
   await row.getByRole("button", { name: "Ajustar" }).click();
   let dialog = page.getByRole("dialog", { name: "Ajustar · Paleta de fresa" });
-  await dialog.getByLabel("Unidades que entran").fill("5");
+  await dialog.getByLabel(/^Unidades/).fill(String(before + 5));
   await dialog.getByLabel("Motivo").fill("E2E entrada");
-  await dialog.getByRole("button", { name: "Guardar movimiento" }).click();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(dialog).toBeHidden();
   expect(await stockOf(page, "Paleta de fresa")).toBe(before + 5);
   await expect(page.getByRole("cell", { name: "E2E entrada" }).first()).toBeVisible();
 
   await page.getByRole("listitem").filter({ hasText: "Paleta de fresa" }).getByRole("button", { name: "Ajustar" }).click();
   dialog = page.getByRole("dialog", { name: "Ajustar · Paleta de fresa" });
-  await dialog.getByText("Merma").click();
-  await dialog.getByLabel("Unidades que salen").fill("5");
+  await dialog.getByLabel(/^Unidades/).fill(String(before));
+  await expect(dialog.getByText("Merma de 5 u.")).toBeVisible();
   await dialog.getByLabel("Motivo").fill("E2E merma");
-  await dialog.getByRole("button", { name: "Guardar movimiento" }).click();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(dialog).toBeHidden();
   expect(await stockOf(page, "Paleta de fresa")).toBe(before);
 });
@@ -49,12 +49,14 @@ test("admin: anular venta devuelve el stock y sale de los reportes", async ({ pa
     await page.getByLabel("Base en efectivo (COP)").fill("100000");
     await page.getByRole("button", { name: "Abrir caja" }).click();
   }
+  await page.getByRole("link", { name: "Venta rápida" }).click();
   await page.getByRole("button", { name: /Brownie/ }).click();
   const carrito = page.getByRole("complementary", { name: "Carrito" });
   // Se cobra en efectivo, transferencia o mixto (sin tarjeta/Nequi/Daviplata)
   await expect(carrito.getByRole("radiogroup", { name: "Método de pago" }).getByRole("radio")).toHaveText(["Efectivo", "Transferencia", "Mixto"]);
   await carrito.getByRole("radio", { name: "Transferencia" }).click();
   await carrito.getByRole("button", { name: /Cobrar/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
   const number = (await ticket.getByText(/Venta #\d+/).innerText()).match(/#(\d+)/)![1];
   await ticket.getByRole("button", { name: "Nueva venta" }).click();
@@ -107,12 +109,14 @@ test("devolver una venta: el stock se descuenta al vender y vuelve al anular; la
 
   // Vende 2 paletas (4.000 c/u) en efectivo
   await page.goto("/pos");
+  await page.getByRole("link", { name: "Venta rápida" }).click();
   const card = page.getByRole("region", { name: "Productos" }).getByRole("button", { name: /Paleta de fresa/ });
   await card.click();
   await card.click();
   const carrito = page.getByRole("complementary", { name: "Carrito" });
   await carrito.getByRole("radio", { name: "Efectivo" }).click();
   await carrito.getByRole("button", { name: /Cobrar \$\s?8\.000/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
   const number = (await ticket.getByText(/Venta #\d+/).innerText()).match(/#(\d+)/)![1];
   await ticket.getByRole("button", { name: "Nueva venta" }).click();

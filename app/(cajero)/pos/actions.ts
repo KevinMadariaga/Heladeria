@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth-guard";
 import { BusinessError } from "@/lib/cash";
-import { changePaymentMethod, closeShift, createConsumptionTx, createSaleTx, deleteConsumptionTx, openShift, setDeliveryStatus, voidSaleTx } from "@/lib/sales";
+import { changePaymentMethod, closeShift, ticketSale, createConsumptionTx, createSaleTx, deleteConsumptionTx, openShift, voidSaleTx } from "@/lib/sales";
 import { voidSchema } from "@/lib/validations/inventory";
-import { changeMethodSchema, closeShiftSchema, consumptionInputSchema, deliveryStatusSchema, objectId, openShiftSchema, saleInputSchema } from "@/lib/validations/sale";
+import { changeMethodSchema, closeShiftSchema, consumptionInputSchema, objectId, openShiftSchema, saleInputSchema } from "@/lib/validations/sale";
 import { Sale } from "@/models/Sale";
 
 export type FormState = { ok?: boolean; error?: string } | undefined;
@@ -17,34 +17,8 @@ export async function submitSale(raw: unknown) {
   if (!parsed.success) return { error: z.prettifyError(parsed.error) };
   try {
     const id = await createSaleTx(user, parsed.data);
-    const s = (await Sale.findById(id).lean())!;
     revalidatePath("/pos", "layout");
-    return {
-      sale: {
-        id: id,
-        number: s.number,
-        createdAt: s.createdAt.toISOString(),
-        cashierName: s.cashierName,
-        items: s.items.map((i) => ({
-          name: i.name,
-          variant: i.variant ?? undefined,
-          addons: i.addons.map((a) => a.name ?? ""),
-          qty: i.qty,
-          subtotal: i.subtotal,
-          discount: i.discount ?? 0,
-        })),
-        total: s.total,
-        paymentMethod: s.paymentMethod,
-        cashReceived: s.cashReceived ?? undefined,
-        change: s.change ?? undefined,
-        containerFee: s.containerFee ?? 0,
-        containerQty: s.containerQty ?? 1,
-        payments: (s.payments ?? []).map((p) => ({ method: p.method, amount: p.amount })),
-        delivery: s.delivery
-          ? { customer: s.delivery.customer, phone: s.delivery.phone ?? undefined, address: s.delivery.address, notes: s.delivery.notes ?? undefined, fee: s.delivery.fee ?? 0 }
-          : undefined,
-      },
-    };
+    return { sale: await ticketSale(id) };
   } catch (err) {
     if (err instanceof BusinessError) return { error: err.message };
     throw err;
@@ -81,7 +55,7 @@ export async function deleteConsumptionAction(consumptionId: string) {
   return { ok: true };
 }
 
-export type TicketSale = NonNullable<Awaited<ReturnType<typeof submitSale>>["sale"]>;
+export type { TicketSale } from "@/lib/sales";
 
 export async function openShiftAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireRole("admin", "cashier");
@@ -147,20 +121,5 @@ export async function returnSaleAction(_prev: FormState, formData: FormData): Pr
   }
   revalidatePath("/pos", "layout");
   revalidatePath("/admin", "layout");
-  return { ok: true };
-}
-
-/** Cambia el estado de un domicilio (lo pueden hacer cajeros y admin). */
-export async function deliveryStatusAction(raw: unknown) {
-  await requireRole("admin", "cashier");
-  const parsed = deliveryStatusSchema.safeParse(raw);
-  if (!parsed.success) return { error: "Estado inválido" };
-  try {
-    await setDeliveryStatus(parsed.data.saleId, parsed.data.status);
-  } catch (err) {
-    if (err instanceof BusinessError) return { error: err.message };
-    throw err;
-  }
-  revalidatePath("/pos/domicilios");
   return { ok: true };
 }

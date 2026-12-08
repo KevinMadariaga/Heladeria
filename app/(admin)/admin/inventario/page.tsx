@@ -14,21 +14,21 @@ const TYPE_LABEL: Record<string, string> = { in: "Entrada", out: "Merma", adjust
 export default async function InventarioAdminPage() {
   await requireRole("admin");
   const [cats, docs, moves] = await Promise.all([
-    Category.find().lean(),
+    Category.find().sort({ order: 1 }).lean(),
     Product.find({ trackStock: true, active: true }).sort({ stock: 1, name: 1 }).lean(),
     StockMovement.find().sort({ createdAt: -1 }).limit(40).populate<{ productId: { name: string } | null }>("productId", "name").populate<{ userId: { name: string } | null }>("userId", "name").lean(),
   ]);
   const products = docs.map(toClientProduct);
-  const colors = Object.fromEntries(cats.map((c) => [String(c._id), c.color]));
+  const categories = cats.map((c) => ({ id: String(c._id), name: c.name, color: c.color }));
   const out = products.filter((p) => stockStatus(p) === "out").length;
   const low = products.filter((p) => stockStatus(p) === "low").length;
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-semibold">Inventario</h1>
+      <h1 className="text-center text-3xl font-semibold">Inventario</h1>
 
       {(out > 0 || low > 0) && (
-        <p role="status" className="sticker flex flex-wrap gap-x-4 gap-y-1 bg-caramelo-400/25 p-4 font-heading">
+        <p role="status" className="sticker flex flex-wrap justify-center gap-x-4 gap-y-1 bg-caramelo-400/25 p-4 font-heading">
           <span aria-hidden>⚠️</span>
           {out > 0 && <span>{out} agotado(s)</span>}
           {low > 0 && <span>{low} con stock bajo</span>}
@@ -39,8 +39,8 @@ export default async function InventarioAdminPage() {
         <h2 id="stock" className="mb-1 text-xl font-semibold">
           Productos con control de stock
         </h2>
-        <p className="mb-3 text-sm text-muted-foreground">Ordenados de menor a mayor stock. Para controlar el stock de otro producto, actívalo al editarlo en Productos.</p>
-        {products.length ? <StockTable products={products} colors={colors} /> : <p className="text-muted-foreground">Ningún producto controla stock todavía.</p>}
+        <p className="mb-3 text-sm text-muted-foreground">Agrupados por categoría y ordenados de menor a mayor stock. Para controlar el stock de otro producto, actívalo al editarlo en Productos.</p>
+        {products.length ? <StockTable products={products} categories={categories} /> : <p className="py-6 text-center text-muted-foreground">Ningún producto controla stock todavía.</p>}
       </section>
 
       <section aria-labelledby="movs" className="sticker bg-card p-5">
@@ -48,7 +48,7 @@ export default async function InventarioAdminPage() {
           Últimos movimientos
         </h2>
         {moves.length === 0 ? (
-          <p className="text-muted-foreground">Sin movimientos.</p>
+          <p className="py-6 text-center text-muted-foreground">Sin movimientos.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

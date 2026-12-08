@@ -36,7 +36,7 @@ export default async function ReportesPage({ searchParams }: PageProps<"/admin/r
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-semibold">Reportes</h1>
+      <h1 className="text-center text-3xl font-semibold">Reportes</h1>
 
       <form className="sticker grid grid-cols-1 gap-4 bg-card p-4 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
@@ -80,7 +80,7 @@ export default async function ReportesPage({ searchParams }: PageProps<"/admin/r
           Ventas ({sales.length})
         </h2>
         {sales.length === 0 ? (
-          <p className="text-muted-foreground">No hay ventas en este rango.</p>
+          <p className="py-6 text-center text-muted-foreground">No hay ventas en este rango.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -135,7 +135,7 @@ export default async function ReportesPage({ searchParams }: PageProps<"/admin/r
           Cierres de caja ({shifts.length})
         </h2>
         {shifts.length === 0 ? (
-          <p className="text-muted-foreground">No hay turnos abiertos en este rango.</p>
+          <p className="py-6 text-center text-muted-foreground">No hay turnos abiertos en este rango.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

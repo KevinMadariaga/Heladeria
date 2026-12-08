@@ -24,7 +24,7 @@ test("cajero abre caja, vende y cierra cuadrado", async ({ page }) => {
   await expect(page).toHaveURL(/\/pos$/);
 
   // Si quedó una caja abierta de una corrida anterior, la cierra primero.
-  if (await page.getByRole("searchbox", { name: "Buscar producto" }).isVisible()) {
+  if (await page.getByRole("link", { name: "Venta rápida" }).isVisible()) {
     await page.goto("/pos/caja");
     await cerrarCuadrado(page);
     await page.goto("/pos");
@@ -32,6 +32,7 @@ test("cajero abre caja, vende y cierra cuadrado", async ({ page }) => {
 
   await page.getByLabel("Base en efectivo (COP)").fill("50000");
   await page.getByRole("button", { name: "Abrir caja" }).click();
+  await page.getByRole("link", { name: "Venta rápida" }).click();
 
   // Producto con variantes y toppings: Cono sencillo Mediano + Arequipe = 8000 + 2000
   await page.getByRole("button", { name: /Cono sencillo/ }).click();
@@ -48,6 +49,7 @@ test("cajero abre caja, vende y cierra cuadrado", async ({ page }) => {
   await carrito.getByLabel("Efectivo recibido (vacío = exacto)").fill("20000");
   await expect(carrito.getByText(/Cambio: \$\s?2\.500/)).toBeVisible();
   await carrito.getByRole("button", { name: /Cobrar/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
 
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
   await expect(ticket.getByText("TOTAL")).toBeVisible();
@@ -69,6 +71,7 @@ async function loginCajeroConCajaAbierta(page: Page, base: string) {
   await expect(page).toHaveURL(/\/pos$/);
   await page.getByLabel("Base en efectivo (COP)").fill(base);
   await page.getByRole("button", { name: "Abrir caja" }).click();
+  await page.getByRole("link", { name: "Venta rápida" }).click();
 }
 
 
@@ -77,6 +80,7 @@ test("cambiar método de pago después de cobrar: efectivo → transferencia →
 
   await page.getByRole("region", { name: "Productos" }).getByRole("button", { name: /Latte/ }).click();
   await page.getByRole("complementary", { name: "Carrito" }).getByRole("button", { name: /Cobrar/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
 
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
   await expect(ticket.locator("#ticket")).toContainText("Efectivo");
@@ -128,8 +132,10 @@ test("cajero devuelve una venta de su turno: vuelve el stock y el efectivo", asy
   const stock0 = await stockTorta();
 
   await page.goto("/pos");
+  await page.getByRole("link", { name: "Venta rápida" }).click();
   await page.getByRole("region", { name: "Productos" }).getByRole("button", { name: /Torta de chocolate/ }).click();
   await page.getByRole("complementary", { name: "Carrito" }).getByRole("button", { name: /Cobrar \$\s?8\.000/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
   await page.getByRole("dialog", { name: "Venta registrada" }).getByRole("button", { name: "Nueva venta" }).click();
   expect(await stockTorta()).toBe(stock0 - 1);
 
@@ -161,45 +167,45 @@ test("pago mixto + domicilio + cierre que no cuadra exige nota", async ({ page }
   await carrito.getByLabel("Efectivo recibido (vacío = exacto)").fill("10000");
   await expect(carrito.getByText(/Cambio: \$\s?7\.500/)).toBeVisible();
   await carrito.getByRole("button", { name: /Cobrar \$\s?7\.500/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
   let ticket = page.getByRole("dialog", { name: "Venta registrada" });
   await expect(ticket.locator("#ticket")).toContainText("Mixto");
   await expect(ticket.locator("#ticket")).toContainText(/Transferencia\s*\$\s?5\.000/);
   await ticket.getByRole("button", { name: "Nueva venta" }).click();
 
-  // 2) Domicilio: Cono doble $8.000 + porta $1.000 + domicilio $3.000 = $12.000 por transferencia
+  // 2) Domicilio (su propia página): Cono doble $8.000 + porta $1.000 + domicilio $3.000 = $12.000 por transferencia
+  await expect(carrito.getByLabel("Domicilio", { exact: true })).toHaveCount(0); // venta rápida no ofrece domicilio
+  await page.getByRole("link", { name: "Pedidos" }).click();
+  await page.getByRole("link", { name: "Domicilio", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/pos\/domicilio$/);
+  await expect(carrito.getByRole("button", { name: "Lo saco yo" })).toHaveCount(0); // solo en venta rápida
   await productos.getByRole("button", { name: /Cono doble/ }).click();
   await page.getByRole("dialog", { name: "Cono doble" }).getByRole("button", { name: /Agregar · \$\s?8\.000/ }).click(); // tiene toppings: abre opciones
   const cliente = `Laura Gómez ${Date.now()}`; // único: la base de pruebas guarda domicilios de corridas anteriores
-  await carrito.getByLabel("Es domicilio").check();
   await expect(carrito.getByRole("button", { name: /Cobrar/ })).toBeDisabled(); // faltan cliente y dirección
-  const domicilio = carrito.getByRole("group", { name: "Datos del domicilio" }); // marcar muestra los campos debajo
-  await expect(domicilio.getByLabel("Cliente *")).toBeFocused();
+  const domicilio = carrito.getByRole("group", { name: "Datos del domicilio" }); // en /pos/domicilio los datos siempre están a la vista
   await domicilio.getByLabel("Cliente *").fill(cliente);
   await domicilio.getByLabel("Dirección *").fill("Calle 10 # 5-20");
   await domicilio.getByLabel("Teléfono").fill("3001234567");
   await domicilio.getByLabel("Valor domicilio").fill("3000");
-  await carrito.getByLabel("Lleva porta").check();
+  await carrito.getByLabel("Porta", { exact: true }).check();
   const porta = carrito.getByRole("group", { name: "Porta / envase" });
   await porta.getByLabel("Cantidad").fill("2");
   await porta.getByLabel("Valor de cada porta").fill("500");
   await expect(porta.getByText(/= \$\s?1\.000/)).toBeVisible();
   await carrito.getByRole("radio", { name: "Transferencia" }).click();
   await carrito.getByRole("button", { name: /Cobrar \$\s?12\.000/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
   ticket = page.getByRole("dialog", { name: "Venta registrada" });
   await expect(ticket.locator("#ticket")).toContainText(cliente);
   await expect(ticket.locator("#ticket")).toContainText(/Domicilio\s*\$\s?3\.000/);
   await expect(ticket.locator("#ticket")).toContainText(/Porta \/ envase x2\s*\$\s?1\.000/);
   await expect(ticket.locator("#ticket")).toContainText(/Productos\s*\$\s?8\.000/);
-  await ticket.getByRole("button", { name: "Nueva venta" }).click();
+  await ticket.getByRole("button", { name: "Listo" }).click();
 
-  // 3) Seguimiento del domicilio
-  await page.getByRole("link", { name: "Domicilios" }).click();
-  const pedido = page.getByRole("listitem").filter({ hasText: cliente });
-  await expect(page.getByRole("region", { name: /Pendiente/ }).getByText(cliente)).toBeVisible();
-  await pedido.getByRole("button", { name: "Enviar" }).click();
-  await expect(page.getByRole("region", { name: /En camino/ }).getByText(cliente)).toBeVisible();
-  await page.getByRole("listitem").filter({ hasText: cliente }).getByRole("button", { name: "Marcar entregado" }).click();
-  await expect(page.getByRole("region", { name: /Entregado/ }).getByText(cliente)).toBeVisible();
+  // 3) Domicilio cobrado: vuelve al inicio y sale en "Domicilios de hoy" (sin seguimiento de estado)
+  await expect(page).toHaveURL(/\/pos$/);
+  await expect(page.getByRole("region", { name: /^Domicilios de hoy/ }).getByText(cliente)).toBeVisible();
 
   // 4) Caja: efectivo = base 20.000 + 2.500 ; transferencias = 5.000 + 12.000 ; total vendido 19.500
   await page.getByRole("link", { name: "Caja" }).click();
@@ -257,54 +263,138 @@ test("cajero anota lo que saca: no entra en la caja, sale al cerrar y el admin v
   await expect(page.getByText(nota)).toBeVisible();
 });
 
-test("descuento de cumpleaños: 1 gratis en la línea, sale en el ticket y en la caja", async ({ page }) => {
+test("promo de cumpleaños: 50 % a un solo helado, se revisa al cobrar y sale en el ticket y la caja", async ({ page }) => {
   await loginCajeroConCajaAbierta(page, "10000");
   const productos = page.getByRole("region", { name: "Productos" });
   const carrito = page.getByRole("complementary", { name: "Carrito" });
 
-  // 2 Latte ($15.000) y el cumpleañero se lleva 1 gratis → $7.500
+  // Cono doble ($8.000, helado) + Latte ($7.500, café). La promo solo se ofrece para el helado → -$4.000
+  await productos.getByRole("button", { name: /Cono doble/ }).click();
+  await page.getByRole("dialog", { name: "Cono doble" }).getByRole("button", { name: /Agregar/ }).click();
   await productos.getByRole("button", { name: /Latte/ }).click();
-  await carrito.getByRole("button", { name: "Agregar uno de Latte" }).click();
-  await carrito.getByRole("button", { name: "Descuento de cumpleaños en Latte" }).click();
-  await carrito.getByRole("group", { name: "Cumpleaños: Latte" }).getByRole("button", { name: "1 gratis" }).click();
-  await carrito.getByRole("button", { name: /Cobrar \$\s?7\.500/ }).click();
+  await carrito.getByRole("button", { name: "Cumpleaños" }).click();
+  const promo = carrito.getByRole("group", { name: "Promo de cumpleaños" });
+  await expect(promo.getByRole("button")).toHaveCount(1); // Latte no es helado
+  await promo.getByRole("button", { name: /Cono doble/ }).click();
+  await carrito.getByRole("button", { name: /Cobrar \$\s?11\.500/ }).click();
+
+  const revisar = page.getByRole("dialog", { name: "Revisar y cobrar" });
+  await expect(revisar.getByRole("listitem")).toHaveCount(2);
+  await expect(revisar.getByText(/Cumpleaños −\$\s?4\.000/)).toBeVisible();
+  await revisar.getByRole("button", { name: "Confirmar cobro" }).click();
 
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
-  await expect(ticket.locator("#ticket")).toContainText(/Desc\. cumpleaños\s*-\$\s?7\.500/);
-  await expect(ticket.locator("#ticket")).toContainText(/TOTAL\s*\$\s?7\.500/);
+  await expect(ticket.locator("#ticket")).toContainText(/Desc\. cumpleaños\s*-\$\s?4\.000/);
+  await expect(ticket.locator("#ticket")).toContainText(/TOTAL\s*\$\s?11\.500/);
   await ticket.getByRole("button", { name: "Nueva venta" }).click();
 
   await page.getByRole("link", { name: "Caja" }).click();
-  await expect(fila(page, "Descuentos cumpleaños")).toHaveText(/-\s?\$\s?7\.500|\$\s?-7\.500/);
-  await expect(fila(page, "Total vendido")).toHaveText(/7\.500/);
-  await expect(fila(page, "Debes tener en efectivo")).toHaveText(/17\.500/);
-  await expect(page.getByText(/🎂 -\$\s?7\.500/)).toBeVisible();
+  await expect(fila(page, "Descuentos cumpleaños")).toHaveText(/-\s?\$\s?4\.000|\$\s?-4\.000/);
+  await expect(fila(page, "Total vendido")).toHaveText(/11\.500/);
+  await expect(fila(page, "Debes tener en efectivo")).toHaveText(/21\.500/);
+  await expect(page.getByText(/🎂 -\$\s?4\.000/)).toBeVisible();
   await cerrarCuadrado(page);
 });
 
-test("cumpleaños en la mesa: 50% a cada uno de sus 2 productos y el de otra persona va aparte a precio normal", async ({ page }) => {
+test("promo de cumpleaños: una por pedido; el otro helado de la mesa va a precio normal", async ({ page }) => {
   await loginCajeroConCajaAbierta(page, "10000");
   const productos = page.getByRole("region", { name: "Productos" });
   const carrito = page.getByRole("complementary", { name: "Carrito" });
+  const agregarCono = async () => {
+    await productos.getByRole("button", { name: /Cono doble/ }).click();
+    await page.getByRole("dialog", { name: "Cono doble" }).getByRole("button", { name: /Agregar/ }).click();
+  };
 
-  // El cumpleañero pide 2 Latte ($15.000) → mitad cada uno = $7.500
-  await productos.getByRole("button", { name: /Latte/ }).click();
-  await carrito.getByRole("button", { name: "Agregar uno de Latte" }).click();
-  await carrito.getByRole("button", { name: "Descuento de cumpleaños en Latte" }).click();
-  await carrito.getByRole("group", { name: "Cumpleaños: Latte" }).getByRole("button", { name: "50% c/u (2)" }).click();
-  await expect(carrito.getByRole("button", { name: /Cobrar \$\s?7\.500/ })).toBeVisible();
+  await agregarCono();
+  await carrito.getByRole("button", { name: "Cumpleaños" }).click();
+  await carrito.getByRole("group", { name: "Promo de cumpleaños" }).getByRole("button", { name: /Cono doble/ }).click();
+  await expect(carrito.getByRole("button", { name: /Cobrar \$\s?4\.000/ })).toBeVisible();
 
-  // Otra persona de la mesa pide otro Latte: línea nueva a precio normal → total $15.000
-  await productos.getByRole("button", { name: /Latte/ }).click();
+  // Otro cono para otra persona: línea aparte a precio normal, y la promo ya no se puede poner en otro
+  await agregarCono();
   await expect(carrito.getByRole("listitem")).toHaveCount(2);
-  await carrito.getByRole("button", { name: /Cobrar \$\s?15\.000/ }).click();
+  await carrito.getByRole("button", { name: "Cumpleaños" }).click();
+  const promo = carrito.getByRole("group", { name: "Promo de cumpleaños" });
+  await expect(promo.getByText(/Es una por cumpleañero/)).toBeVisible();
+  await expect(promo.getByRole("button")).toHaveText(["Quitar promo"]);
+  await carrito.getByRole("button", { name: /Cobrar \$\s?12\.000/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
 
   const ticket = page.getByRole("dialog", { name: "Venta registrada" });
-  await expect(ticket.locator("#ticket")).toContainText(/Desc\. cumpleaños\s*-\$\s?7\.500/);
-  await expect(ticket.locator("#ticket")).toContainText(/TOTAL\s*\$\s?15\.000/);
+  await expect(ticket.locator("#ticket")).toContainText(/Desc\. cumpleaños\s*-\$\s?4\.000/);
+  await expect(ticket.locator("#ticket")).toContainText(/TOTAL\s*\$\s?12\.000/);
   await ticket.getByRole("button", { name: "Nueva venta" }).click();
 
   await page.getByRole("link", { name: "Caja" }).click();
-  await expect(fila(page, "Total vendido")).toHaveText(/15\.000/);
+  await expect(fila(page, "Total vendido")).toHaveText(/12\.000/);
+  await cerrarCuadrado(page);
+});
+
+test("inicio de Vender: mesa guardada, retomada y cobrada; domicilio como venta rápida que sale en domicilios de hoy", async ({ page }) => {
+  await loginCajeroConCajaAbierta(page, "10000"); // queda en venta rápida
+  const productos = page.getByRole("region", { name: "Productos" });
+  const carrito = page.getByRole("complementary", { name: "Carrito" });
+  const abiertos = page.getByRole("region", { name: /^Pedidos abiertos/ });
+  const nuevo = page.getByRole("dialog", { name: "Nuevo pedido" });
+  await page.getByRole("link", { name: "Pedidos" }).click();
+  await expect(abiertos).toBeVisible();
+
+  // Si quedó Mesa 1 abierta de una corrida anterior, se cancela primero.
+  if (await abiertos.getByRole("link", { name: "Mesa 1" }).isVisible()) {
+    await abiertos.getByRole("link", { name: "Mesa 1" }).click();
+    await expect(page).toHaveURL(/\/pos\/mesa\//, { timeout: 30_000 });
+    await carrito.getByRole("button", { name: "Cancelar pedido Mesa 1" }).click();
+    await page.getByRole("dialog", { name: "Cancelar pedido" }).getByRole("button", { name: "Sí, cancelar" }).click();
+    await expect(page.getByText("Mesa 1: pedido cancelado.")).toBeVisible();
+  }
+
+  // 1) Nuevo pedido en Mesa 1: se agregan productos, se guarda y vuelve al inicio con la mesa abierta.
+  await page.getByRole("button", { name: "Nuevo pedido" }).click();
+  await nuevo.getByRole("button", { name: "Mesa 1" }).click();
+  await expect(page).toHaveURL(/\/pos\/mesa\//, { timeout: 30_000 }); // en dev la ruta compila la primera vez
+  await expect(carrito.getByRole("heading", { name: "Mesa 1" })).toBeVisible();
+  await productos.getByRole("button", { name: /Latte/ }).click();
+  await carrito.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByText("Mesa 1: pedido guardado.")).toBeVisible();
+  await expect(abiertos.getByRole("link", { name: "Mesa 1" })).toBeVisible();
+
+  // La mesa queda ocupada para otro pedido.
+  await page.getByRole("button", { name: "Nuevo pedido" }).click();
+  await expect(nuevo.getByRole("button", { name: /Mesa 1/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  // 2) Se entra a la mesa: muestra lo que lleva, se agrega un helado con promo y se cobra → vuelve al inicio sin la mesa.
+  await abiertos.getByRole("link", { name: "Mesa 1" }).click();
+  await expect(carrito.getByRole("listitem")).toHaveCount(1);
+  await productos.getByRole("button", { name: /Cono doble/ }).click();
+  await page.getByRole("dialog", { name: "Cono doble" }).getByRole("button", { name: /Agregar/ }).click();
+  await carrito.getByRole("button", { name: "Cumpleaños" }).click();
+  await carrito.getByRole("group", { name: "Promo de cumpleaños" }).getByRole("button", { name: /Cono doble/ }).click();
+  await carrito.getByRole("button", { name: /Cobrar \$\s?11\.500/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
+  const ticket = page.getByRole("dialog", { name: "Venta registrada" });
+  await expect(ticket.locator("#ticket")).toContainText(/TOTAL\s*\$\s?11\.500/);
+  await ticket.getByRole("button", { name: "Listo" }).click();
+  await expect(abiertos.getByRole("link", { name: "Mesa 1" })).toHaveCount(0);
+
+  // 3) Domicilio: venta rápida con los datos del cliente; al cobrar sale en "Domicilios de hoy" con su detalle.
+  const cliente = `Ana ${Date.now()}`;
+  await page.getByRole("link", { name: "Domicilio", exact: true }).first().click(); // el de inicio (puede haber un pedido viejo llamado "Domicilio")
+  const domicilio = carrito.getByRole("group", { name: "Datos del domicilio" });
+  await domicilio.getByLabel("Cliente *").fill(cliente);
+  await domicilio.getByLabel("Dirección *").fill("Calle 1 # 2-3");
+  await productos.getByRole("button", { name: /Latte/ }).click();
+  await carrito.getByRole("button", { name: /Cobrar \$\s?7\.500/ }).click();
+  await page.getByRole("dialog", { name: "Revisar y cobrar" }).getByRole("button", { name: "Confirmar cobro" }).click();
+  await page.getByRole("dialog", { name: "Venta registrada" }).getByRole("button", { name: "Listo" }).click();
+  const hoy = page.getByRole("region", { name: /^Domicilios de hoy/ });
+  await hoy.getByRole("button", { name: new RegExp(cliente) }).click();
+  const detalle = page.getByRole("dialog", { name: `Domicilio · ${cliente}` });
+  await expect(detalle.locator("#ticket")).toContainText("Calle 1 # 2-3");
+  await expect(detalle.locator("#ticket")).toContainText(/TOTAL\s*\$\s?7\.500/);
+  await detalle.getByRole("button", { name: "Listo" }).click();
+
+  await page.getByRole("link", { name: "Caja" }).click();
+  await expect(fila(page, "Total vendido")).toHaveText(/19\.000/);
   await cerrarCuadrado(page);
 });

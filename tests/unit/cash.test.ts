@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { change, closeShiftTotals, splitPayment, unitPrice } from "@/lib/cash";
+import { birthdayDiscount, birthdayLine, change, closeShiftTotals, splitPayment, unitPrice } from "@/lib/cash";
 
 const cono = {
   name: "Cono",
@@ -83,5 +83,18 @@ describe("closeShiftTotals", () => {
   });
   it("sin ventas: esperado = base", () => {
     expect(closeShiftTotals(50000, {}, { cash: 50000, transfer: 0 })).toMatchObject({ expectedCash: 50000, salesTotal: 0, difference: 0 });
+  });
+});
+
+describe("promo de cumpleaños", () => {
+  it("50 % de una unidad, redondeado", () => {
+    expect(birthdayDiscount(8000)).toBe(4000);
+    expect(birthdayDiscount(7500)).toBe(3750);
+    expect(birthdayDiscount(2501)).toBe(1251);
+  });
+  it("solo un producto por venta", () => {
+    expect(birthdayLine([{}, { birthday: true }, {}])).toBe(1);
+    expect(birthdayLine([{}, { birthday: false }])).toBe(-1);
+    expect(() => birthdayLine([{ birthday: true }, { birthday: true }])).toThrow(/un solo producto/);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Modal } from "@/components/modal";
+import { Modal, ModalActions } from "@/components/modal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,10 +34,10 @@ export function VoidSaleButton({
       <Button type="button" variant="destructive" className="h-9 rounded-xl" onClick={() => setOpen(true)}>
         {label}
       </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title={`${label} venta #${number}`}>
+      <Modal open={open} onClose={() => setOpen(false)} title={`${label} venta #${number}`} size="sm">
         <form action={action} className="flex flex-col gap-4">
           <input type="hidden" name="saleId" value={saleId} />
-          <p>
+          <p className="text-center text-pretty">
             Se anulará la venta de <strong>{formatCOP(total)}</strong> y se devolverá el stock de sus productos. No se puede deshacer.
           </p>
           <div className="flex flex-col gap-1.5">
@@ -47,14 +47,14 @@ export function VoidSaleButton({
           <p role="alert" className="min-h-5 text-sm text-destructive">
             {state?.error}
           </p>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => setOpen(false)}>
+          <ModalActions>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit" variant="destructive" disabled={pending} className="h-11 rounded-xl">
+            <Button type="submit" variant="destructive" disabled={pending}>
               {pending ? "Procesando…" : `${label} venta`}
             </Button>
-          </div>
+          </ModalActions>
         </form>
       </Modal>
     </>

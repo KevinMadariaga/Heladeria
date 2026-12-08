@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toCSV } from "@/lib/csv";
 import { stockDelta } from "@/lib/inventory";
+import { totalUnits } from "@/lib/serialize";
 import { dayRange, todayISO } from "@/lib/periods";
 
 describe("stockDelta", () => {
@@ -33,5 +34,11 @@ describe("dayRange", () => {
   });
   it("hoy según Bogotá (a las 9pm del domingo sigue siendo domingo)", () => {
     expect(todayISO(new Date("2026-10-05T02:00:00Z"))).toBe("2026-10-04");
+  });
+});
+
+describe("totalUnits", () => {
+  it("total suma solo productos con control de stock y no resta negativos", () => {
+    expect(totalUnits([{ trackStock: true, stock: 4 }, { trackStock: false, stock: 99 }, { trackStock: true, stock: -1 }])).toBe(4);
   });
 });

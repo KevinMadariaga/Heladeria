@@ -65,7 +65,7 @@ export default async function AdminDashboard({ searchParams }: PageProps<"/admin
   return (
     <Stagger className="flex flex-col gap-6">
       <StaggerItem>
-        <h1 className="text-3xl font-semibold">Dashboard</h1>
+        <h1 className="text-center text-3xl font-semibold">Dashboard</h1>
       </StaggerItem>
 
       <StaggerItem>

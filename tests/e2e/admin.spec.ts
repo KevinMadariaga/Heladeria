@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// PNG 1×1: la foto es obligatoria para crear productos.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Usuario").fill("admin");
@@ -33,23 +36,25 @@ test("admin sube foto de producto y se sirve", async ({ page }) => {
   const editing = (await card.count()) > 0;
   if (editing) {
     await card.click();
-    const dialog = page.getByRole("dialog", { name, exact: true });
-    await dialog.getByRole("button", { name: "Editar" }).click();
-    form = page.getByRole("dialog", { name: `Editar · ${name}` }).locator("form").first();
+    form = page.getByRole("dialog", { name, exact: true });
+    // Sin cambios, Guardar queda deshabilitado
+    await expect(form.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
   } else {
     await page.getByRole("button", { name: "Agregar producto" }).click();
-    form = page.getByRole("region", { name: "Nuevo producto" }).locator("form");
+    form = page.getByRole("region", { name: "Nuevo producto" });
     await form.getByLabel("Nombre").fill(name);
-    await form.getByLabel("Precio (COP)").fill("3000");
+    await form.getByLabel("Precio de venta").fill("3000");
+    // Sin foto no se puede crear
+    await expect(form.getByRole("button", { name: "Crear producto" })).toBeDisabled();
+    await expect(form.getByText("Agrega una foto para poder guardar")).toBeVisible();
   }
   await form.getByLabel(/Imagen/).setInputFiles({ name: "foto.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") });
   const save = form.getByRole("button", { name: /Crear producto|Guardar cambios/ });
   await expect(save).toBeEnabled();
   await save.click();
   if (editing) {
-    // Al guardar, la ficha vuelve a la vista de detalle
-    await expect(page.getByRole("dialog", { name, exact: true }).getByRole("button", { name: "Editar" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    // Al guardar, la modal se cierra
+    await expect(page.getByRole("dialog", { name, exact: true })).toBeHidden();
   } else {
     await expect(form.getByText("Guardado ✓")).toBeVisible();
   }
@@ -82,9 +87,10 @@ test("admin elimina un producto con confirmación", async ({ page }) => {
   const name = `Eliminar E2E ${Date.now()}`;
   await page.goto("/admin/productos");
   await page.getByRole("button", { name: "Agregar producto" }).click();
-  const form = page.getByRole("region", { name: "Nuevo producto" }).locator("form");
+  const form = page.getByRole("region", { name: "Nuevo producto" });
   await form.getByLabel("Nombre").fill(name);
-  await form.getByLabel("Precio (COP)").fill("1000");
+  await form.getByLabel("Precio de venta").fill("1000");
+  await form.getByLabel(/Imagen/).setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
   await form.getByRole("button", { name: "Crear producto" }).click();
   await expect(form.getByText("Guardado ✓")).toBeVisible();
 

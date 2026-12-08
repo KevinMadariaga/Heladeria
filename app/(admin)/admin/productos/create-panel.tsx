@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Plus, Tags } from "lucide-react";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { Button } from "@/components/ui/button";
 import { setCategoryActive } from "./actions";
 import { CategoryForm } from "./category-form";
 import { ProductForm } from "./product-form";
 
-type Category = { id: string; name: string; color: string; active: boolean };
+type Category = { id: string; name: string; color: string; slug: string; active: boolean; productCount: number };
 type Panel = "producto" | "categorias" | null;
 
 export function CreatePanel({ categories }: { categories: Category[] }) {
   const [open, setOpen] = useState<Panel>(null);
+  const [hiding, setHiding] = useState<Category | null>(null);
+  const [, startHide] = useTransition();
   const panelRef = useRef<HTMLElement>(null);
   const active = categories.filter((c) => c.active);
 
@@ -80,7 +83,16 @@ export function CreatePanel({ categories }: { categories: Category[] }) {
             <ul className="flex flex-wrap gap-2">
               {categories.map((c) => (
                 <li key={c.id}>
-                  <form action={setCategoryActive}>
+                  <form
+                    action={setCategoryActive}
+                    onSubmit={(e) => {
+                      // Ocultar deja sus productos fuera del POS de todos los cajeros: pedir confirmación.
+                      if (c.active) {
+                        e.preventDefault();
+                        setHiding(c);
+                      }
+                    }}
+                  >
                     <input type="hidden" name="id" value={c.id} />
                     <input type="hidden" name="active" value={String(!c.active)} />
                     <Button
@@ -99,6 +111,21 @@ export function CreatePanel({ categories }: { categories: Category[] }) {
           </div>
         </section>
       )}
+      <ConfirmModal
+        open={!!hiding}
+        title={hiding ? `¿Ocultar "${hiding.name}"?` : ""}
+        message={hiding && `Sus ${hiding.productCount} productos dejarán de verse en el POS para todos los usuarios.`}
+        confirmLabel="Sí, ocultar"
+        destructive
+        onCancel={() => setHiding(null)}
+        onConfirm={() => {
+          const fd = new FormData();
+          fd.set("id", hiding!.id);
+          fd.set("active", "false");
+          setHiding(null);
+          startHide(() => setCategoryActive(fd));
+        }}
+      />
     </div>
   );
 }

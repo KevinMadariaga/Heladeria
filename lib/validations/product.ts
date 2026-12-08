@@ -25,8 +25,11 @@ export const productSchema = z.object({
   variants: optionsJson,
   addons: optionsJson,
   trackStock: z.literal("on").optional().transform((v) => v === "on"),
-  stockIn: z.union([z.literal(""), z.coerce.number().int().min(0).max(100_000)]).optional().transform((v) => Number(v || 0)),
-  minStock: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** Stock que debe quedar: el servidor registra la diferencia como entrada o merma. */
+  stockTarget: z.union([z.literal(""), z.coerce.number().int().min(0).max(100_000)]).optional().transform((v) => (v === "" || v === undefined ? undefined : v)),
+  stockReason: z.string().trim().max(200).optional(),
+  // Alerta de "Stock bajo" por defecto cuando quedan 3 o menos.
+  minStock: z.coerce.number().int().min(0).max(100_000).default(3),
 });
 
 export const categorySchema = z.object({

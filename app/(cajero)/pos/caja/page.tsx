@@ -9,6 +9,7 @@ import { formatCOP, formatDateTime, PAYMENT_LABELS } from "@/lib/money";
 import { shiftTotals } from "@/lib/sales";
 import { CashShift } from "@/models/CashShift";
 import { Consumption } from "@/models/Consumption";
+import { Order } from "@/models/Order";
 import { Product } from "@/models/Product";
 import { Sale } from "@/models/Sale";
 import { OpenShiftForm } from "../open-shift-form";
@@ -40,7 +41,7 @@ export default async function CajaPage() {
     const last = await CashShift.findOne({ cashierId: user.id, status: "closed" }).sort({ closedAt: -1 }).lean();
     const lastConsumptions = last ? await consumptionRows(last._id) : [];
     return (
-      <div className="flex flex-col gap-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
         {last && (
           <section className="sticker mx-auto w-full max-w-md bg-card p-6">
             <h2 className="text-xl font-semibold">Último cierre</h2>
@@ -82,11 +83,12 @@ export default async function CajaPage() {
   ]);
   const { expectedCash, expectedTransfer } = closeShiftTotals(shift.openingCash, totalsByMethod, { cash: 0, transfer: 0 });
   // Fotos de los productos vendidos en el turno
+  const openOrders = await Order.countDocuments({ status: "open" });
   const photos = await Product.find({ _id: { $in: [...new Set(sales.flatMap((s) => s.items.map((i) => String(i.productId))))] } }, { imageUrl: 1 }).lean();
   const photoOf = new Map(photos.map((p) => [String(p._id), p.imageUrl]));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="mx-auto grid w-full max-w-6xl gap-6 lg:grid-cols-2">
       <section aria-labelledby="turno" className="sticker flex flex-col gap-4 self-start bg-card p-5 xl:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <h1 id="turno" className="flex items-center gap-3 text-2xl font-semibold">
@@ -121,6 +123,11 @@ export default async function CajaPage() {
           <div className="flex flex-col gap-5 border-t-2 border-dashed border-border pt-5 2xl:border-t-0 2xl:pt-0 2xl:pl-6">
             <ConsumptionList rows={consumptions} canDelete />
             <div className="border-t-2 border-dashed border-border pt-5">
+              {openOrders > 0 && (
+                <p role="status" className="mb-3 rounded-2xl bg-caramelo-400/20 p-3 text-center text-sm text-pretty">
+                  Hay {openOrders} pedido(s) abierto(s) en mesas o domicilios. Puedes cerrar caja: quedan para quien los cobre.
+                </p>
+              )}
               <CloseShiftForm expectedCash={expectedCash} expectedTransfer={expectedTransfer} />
             </div>
           </div>
@@ -132,7 +139,7 @@ export default async function CajaPage() {
           <IconBadge icon={ShoppingCart} className="rotate-6 bg-fresa-300 text-uva-900" /> Ventas de este turno
         </h2>
         {sales.length === 0 ? (
-          <p className="text-muted-foreground">Aún no hay ventas.</p>
+          <p className="py-6 text-center text-muted-foreground">Aún no hay ventas.</p>
         ) : (
           <ul className="-mx-2 flex min-h-0 flex-col divide-y divide-border overflow-y-auto overscroll-contain px-2">
             {sales.map((s) => (

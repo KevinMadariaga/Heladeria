@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { BarChart3, Bike, Boxes, HandCoins, LayoutDashboard, Package, Shield, ShoppingCart, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BarChart3, Boxes, HandCoins, LayoutDashboard, Package, Shield, ShoppingCart, Users, Wallet, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<string, LucideIcon> = {
+export const ICONS: Record<string, LucideIcon> = {
   "/admin": LayoutDashboard,
   "/admin/productos": Package,
   "/admin/inventario": Boxes,
@@ -15,20 +15,20 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/usuarios": Users,
   "/pos": ShoppingCart,
   "/pos/caja": Wallet,
-  "/pos/domicilios": Bike,
   "/pos/inventario": Boxes,
 };
+
+/** Activa = el href más largo que coincide (/admin/productos gana sobre /admin). */
+export function activeHref(links: { href: string }[], pathname: string) {
+  return links.filter((l) => pathname === l.href || pathname.startsWith(`${l.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+}
 
 /**
  * Menú principal. Móvil: barra inferior fija con íconos (alcance del pulgar, no roba alto arriba).
  * Desde md: fila dentro del encabezado. La opción activa lleva un fondo que se desliza (200ms ease-out).
  */
 export function NavLinks({ links }: { links: { href: string; label: string; short?: string }[] }) {
-  const pathname = usePathname();
-  // Activa = el href más largo que coincide (/admin/productos gana sobre /admin).
-  const active = links
-    .filter((l) => pathname === l.href || pathname.startsWith(`${l.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const active = activeHref(links, usePathname());
 
   return (
     <nav
